@@ -3,9 +3,6 @@ using System.Numerics;
 using Dalamud.Interface.Windowing;
 using Dalamud.Bindings.ImGui;
 using System.Collections.Generic;
-using Dalamud.Interface;
-using Dalamud.Interface.Components;
-using System.Diagnostics;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Textures;
 
@@ -38,13 +35,6 @@ public class MainWindow : Window, IDisposable
         ImGui.PushItemWidth(400 * fontScaling);
         ImGui.InputTextWithHint("##filter", Loc.T("Filter Logos Actions..."), ref filter, 50, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.PopItemWidth();
-
-        ImGui.SameLine();
-
-        if (ImGuiComponents.IconButton("KoFi", FontAwesomeIcon.Coffee, new Vector4(1.0f, 0.35f, 0.37f, 1.0f)))
-            Process.Start(new ProcessStartInfo { FileName = "https://ko-fi.com/apetih", UseShellExecute = true });
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(Loc.T("Support me on Ko-Fi"));
 
         ImGui.PushItemWidth(200 * fontScaling);
         ImGui.InputTextWithHint("##presetName", Loc.T("Preset name..."), ref presetName, 50);
