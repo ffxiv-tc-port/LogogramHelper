@@ -33,10 +33,10 @@ public class MainWindow : Window, IDisposable
 
     public override unsafe void Draw()
     {
-        var fontScaling = ImGui.GetFontSize() / 17;
+        var fontScaling = ImGui.GetFontSize() / 16;
 
-        ImGui.PushItemWidth(400);
-        ImGui.InputTextWithHint("", Loc.T("Filter Logos Actions..."), ref filter, 50, ImGuiInputTextFlags.AutoSelectAll);
+        ImGui.PushItemWidth(400 * fontScaling);
+        ImGui.InputTextWithHint("##filter", Loc.T("Filter Logos Actions..."), ref filter, 50, ImGuiInputTextFlags.AutoSelectAll);
         ImGui.PopItemWidth();
 
         ImGui.SameLine();
@@ -46,7 +46,7 @@ public class MainWindow : Window, IDisposable
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(Loc.T("Support me on Ko-Fi"));
 
-        ImGui.PushItemWidth(200);
+        ImGui.PushItemWidth(200 * fontScaling);
         ImGui.InputTextWithHint("##presetName", Loc.T("Preset name..."), ref presetName, 50);
         ImGui.PopItemWidth();
         ImGui.SameLine();
@@ -79,14 +79,17 @@ public class MainWindow : Window, IDisposable
             ImGui.Spacing();
         }
 
-        for (var i = 0; i < 56; i++)
+        if (!Plugin.LogosWindow.IsOpen && Plugin.FillStatus is { } fillStatus)
+            ImGui.TextColored(new Vector4(1.0f, 0.6f, 0.0f, 1.0f), fillStatus);
+
+        for (var i = 0; i < LogosActions.Count; i++)
         {
             var action = LogosActions[i];
             var padding = 2;
             var bg = new Vector4(0.0f, 0.0f, 0.0f, 1.0f);
             var tint = new Vector4(1.0f, 1.0f, 1.0f, 1.0f);
             var actionName = Loc.T(action.Name);
-            if (!action.Name.ToLower().Contains(filter.ToLower()) && !actionName.Contains(filter)) tint.W = 0.25f;
+            if (!action.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) && !actionName.Contains(filter)) tint.W = 0.25f;
             var recorded = Plugin.HasFillHistory(action.Name);
             if (recorded) bg = new Vector4(0.15f, 0.5f, 0.15f, 1.0f);
             if (ImGui.ImageButton(Plugin.TextureProvider.GetFromGameIcon(action.IconID).GetWrapOrEmpty().Handle, new Vector2(40, 40) * fontScaling, new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f), padding, bg, tint))

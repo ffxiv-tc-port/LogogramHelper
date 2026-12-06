@@ -3,7 +3,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace LogogramHelper
 {
-    public unsafe class DebugHook : IDisposable
+    public unsafe class FireCallbackInvoker : IDisposable
     {
         private delegate void FireCallbackDelegate(AtkUnitBase* thisPtr, uint valueCount, AtkValue* values, bool close);
 
@@ -15,7 +15,7 @@ namespace LogogramHelper
 
         public bool IsAvailable => fireCallback != null;
 
-        public DebugHook()
+        public FireCallbackInvoker()
         {
             var address = AtkUnitBase.Addresses.FireCallback.Value;
             if (address == 0)

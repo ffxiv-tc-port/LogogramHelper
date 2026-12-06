@@ -4,12 +4,17 @@ namespace LogogramHelper
 {
     public static unsafe class SynthesisAutomation
     {
+        internal const string SynthesisAddon = "EurekaMagiciteItemSynthesis";
+        internal const string ShardListAddon = "EurekaMagiciteItemShardList";
+
+        internal static bool IsAvailable => Plugin.FireCallback.IsAvailable;
+
         // Determined from live FireCallback logs: (29, 1) focuses the 靈極融合器 (left slot),
         // (29, 0) focuses the 星極融合器 (right slot).
         public static bool SelectSynthesizer(bool starChart)
         {
-            if (!Plugin.DebugHook.IsAvailable) return false;
-            var addon = (AtkUnitBase*)Plugin.GameGui.GetAddonByName("EurekaMagiciteItemSynthesis", 1).Address;
+            if (!IsAvailable) return false;
+            var addon = (AtkUnitBase*)Plugin.GameGui.GetAddonByName(SynthesisAddon, 1).Address;
             if (addon == null) return false;
             FireTwoInts(addon, 29, starChart ? 0 : 1);
             return true;
@@ -19,8 +24,8 @@ namespace LogogramHelper
         // currently displayed (全部 tab) shard list to whichever synthesizer has focus.
         public static bool AddShard(int rowIndex)
         {
-            if (!Plugin.DebugHook.IsAvailable) return false;
-            var addon = (AtkUnitBase*)Plugin.GameGui.GetAddonByName("EurekaMagiciteItemShardList", 1).Address;
+            if (!IsAvailable) return false;
+            var addon = (AtkUnitBase*)Plugin.GameGui.GetAddonByName(ShardListAddon, 1).Address;
             if (addon == null) return false;
             FireTwoInts(addon, 14, rowIndex);
             return true;
@@ -33,7 +38,7 @@ namespace LogogramHelper
             values[0].Int = a;
             values[1].Type = ValueType.Int;
             values[1].Int = b;
-            Plugin.DebugHook.Invoke(addon, 2, values);
+            Plugin.FireCallback.Invoke(addon, 2, values);
         }
     }
 }

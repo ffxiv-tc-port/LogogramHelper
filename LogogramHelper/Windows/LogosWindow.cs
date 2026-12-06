@@ -1,8 +1,6 @@
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
-using FFXIVClientStructs.FFXIV.Client.System.Framework;
-using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Bindings.ImGui;
 using LogogramHelper.Classes;
 using System;
@@ -16,118 +14,26 @@ namespace LogogramHelper.Windows
     {
         private Plugin Plugin { get; }
         private LogosAction Action { get; set; }
-        private IDictionary<int, int> LogogramStock { get; set; }
+        private ShardListReader ShardList { get; }
         private IDictionary<int, Logogram> Logograms { get; }
         private ISharedImmediateTexture Texture { get; set; } = null!;
         private IDictionary<uint, ISharedImmediateTexture> RoleTextures { get; set; } = null!;
 
-        // Index of the EurekaMagiciteItemShardList number array inside AtkArrayDataHolder. It is a client-version
-        // constant that has moved on nearly every expansion (134 -> 135 -> 136 -> 137), and FFXIVClientStructs'
-        // NumberArrayType.EurekaLogosShardList can lag behind. Rather than trust a bare constant that is guaranteed
-        // to drift again, probe the plausible indexes and accept only an array whose decoded contents are all
-        // logogram item IDs we know about.
-        private static readonly int[] ShardArrayCandidates = { 137, 136, 138, 135 };
-        private int shardArrayIndex = -1;
-        private bool loggedShardArrayFailure;
+        private static readonly Vector4 WarningColor = new(1.0f, 0.6f, 0.0f, 1.0f);
 
         public LogosWindow(Plugin plugin) : base(
         Loc.T("Logos Details"), ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize)
         {
             this.Plugin = plugin;
             this.Action = plugin.LogosActions[0];
-            this.LogogramStock = plugin.LogogramStock;
+            this.ShardList = plugin.ShardList;
             this.Logograms = plugin.Logograms;
         }
 
         public void Dispose()
         {
         }
-        /// <summary>
-        /// Refreshes <see cref="LogogramStock"/> from the shard list's number array.
-        /// Every dereference is guarded: a layout change in a future client must degrade to
-        /// "no fresh stock" rather than throwing out of Draw() and replacing the whole window
-        /// with Dalamud's error placeholder.
-        /// </summary>
-        /// <returns><c>true</c> if stock was read.</returns>
-        private unsafe bool ObtainLogograms()
-        {
-            var framework = Framework.Instance();
-            if (framework == null) return false;
-            var uiModule = framework->GetUIModule();
-            if (uiModule == null) return false;
-            var raptureAtkModule = uiModule->GetRaptureAtkModule();
-            if (raptureAtkModule == null) return false;
 
-            var arrayData = raptureAtkModule->AtkModule.AtkArrayDataHolder;
-            var numberArrays = arrayData.NumberArrays;
-            if (numberArrays == null) return false;
-            int arrayCount = arrayData.NumberArrayCount;
-
-            // Fast path: the index we already resolved this session.
-            if (shardArrayIndex >= 0 && TryReadShardArray(numberArrays, arrayCount, shardArrayIndex))
-                return true;
-
-            foreach (var candidate in ShardArrayCandidates)
-            {
-                if (candidate == shardArrayIndex) continue;
-                if (!TryReadShardArray(numberArrays, arrayCount, candidate)) continue;
-
-                Plugin.Log.Information(
-                    $"Resolved the Eureka shard list number array to index {candidate} (was {shardArrayIndex}).");
-                shardArrayIndex = candidate;
-                loggedShardArrayFailure = false;
-                return true;
-            }
-
-            if (!loggedShardArrayFailure)
-            {
-                loggedShardArrayFailure = true;
-                Plugin.Log.Warning(
-                    "Could not locate the Eureka shard list number array (tried indexes " +
-                    $"{string.Join(", ", ShardArrayCandidates)} of {arrayCount}). " +
-                    "Logogram stock counts will not be updated.");
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Validates then reads one candidate number array. Nothing is written to
-        /// <see cref="LogogramStock"/> unless every decoded row is a known logogram, so a
-        /// wrong index can never poison the displayed counts.
-        /// </summary>
-        private unsafe bool TryReadShardArray(NumberArrayData** numberArrays, int arrayCount, int index)
-        {
-            if (index < 0 || index >= arrayCount) return false;
-
-            var array = numberArrays[index];
-            if (array == null) return false;
-
-            var intArray = array->IntArray;
-            if (intArray == null) return false;
-
-            // AtkArrayData.Size is the element count of IntArray.
-            var size = array->Size;
-            if (size < 2) return false;
-
-            var rows = intArray[0];
-            // Eureka has exactly 28 logograms and is finished content, so a plausible row
-            // count is small. The cap is deliberately loose; the ID check below is the real filter.
-            if (rows <= 0 || rows > 64) return false;
-            // Row i occupies IntArray[4 * i] (stock) and IntArray[4 * i + 1] (item id).
-            if ((4L * rows) + 1 >= size) return false;
-
-            for (var i = 1; i <= rows; i++)
-            {
-                if (!Logograms.ContainsKey(intArray[(4 * i) + 1])) return false;
-                var stock = intArray[4 * i];
-                if (stock < 0 || stock > 99999) return false;
-            }
-
-            for (var i = 1; i <= rows; i++)
-                LogogramStock[intArray[(4 * i) + 1]] = intArray[4 * i];
-
-            return true;
-        }
         public void SetDetails(LogosAction action) {
             this.Action = action;
             this.Texture = Plugin.TextureProvider.GetFromGameIcon(action.IconID);
@@ -137,17 +43,15 @@ namespace LogogramHelper.Windows
 
         public override void Draw()
         {
-            var addonShardListPtr = Plugin.GameGui.GetAddonByName("EurekaMagiciteItemShardList", 1);
-            var stockUnavailable = false;
-            if (addonShardListPtr != IntPtr.Zero)
-            {
-                // Only treat this as "unavailable" when we have nothing at all to show;
-                // a failed refresh on top of previously read stock just leaves it stale.
-                stockUnavailable = !ObtainLogograms() && LogogramStock.Count == 0;
-            }
+            var shardListOpen = Plugin.GameGui.GetAddonByName(SynthesisAutomation.ShardListAddon, 1) != IntPtr.Zero;
+            if (shardListOpen)
+                ShardList.Refresh();
+            // 「讀不到」與「還沒讀過」各自看旗標，不看字典筆數：數量未知要在畫面上看得出來，不能畫成 0。
+            var stockUnavailable = shardListOpen && !ShardList.LastReadOk;
+            var stockNotYetRead = !shardListOpen && !ShardList.EverRead;
             if (Texture == null)
                 return;
-            var fontScaling = ImGui.GetFontSize() / 17;
+            var fontScaling = ImGui.GetFontSize() / 16;
             ImGui.PushTextWrapPos(540.0f * fontScaling);
             ImGui.BeginGroup();
             ImGui.Image(Texture.GetWrapOrEmpty().Handle, new Vector2(40, 40) * fontScaling, new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
@@ -177,13 +81,17 @@ namespace LogogramHelper.Windows
             ImGui.Spacing();
             ImGui.Text(Loc.T("Combinations:"));
             if (stockUnavailable)
-                ImGui.TextColored(new Vector4(1.0f, 0.6f, 0.0f, 1.0f), Loc.T("Could not read logogram stock; the counts below are not accurate."));
+                ImGui.TextColored(WarningColor, Loc.T("Could not read logogram stock; the counts below are not accurate."));
+            else if (stockNotYetRead)
+                ImGui.TextDisabled(Loc.T("Open the logogram list to read stock."));
+            if (Plugin.FillStatus is { } fillStatus)
+                ImGui.TextColored(WarningColor, fillStatus);
             var iconSize = ImGui.GetFontSize() * 1.4f;
             var rowHeight = iconSize + 6;
             ImGui.BeginChild($"combinations{Action.Name}", new Vector2(540.0f * fontScaling, rowHeight * Action.Recipes.Count), false, ImGuiWindowFlags.NoScrollbar);
             ImGui.Columns(3, "combinations", false);
             ImGui.SetColumnWidth(0, 90f * fontScaling);
-            ImGui.SetColumnWidth(1, 40f);
+            ImGui.SetColumnWidth(1, 40f * fontScaling);
             ImGui.SetColumnWidth(2, 410f * fontScaling);
             for (var recipeIdx = 0; recipeIdx < Action.Recipes.Count; recipeIdx++)
             {
@@ -204,16 +112,30 @@ namespace LogogramHelper.Windows
                 if (starDone)
                     ImGui.PopStyleColor();
                 ImGui.NextColumn();
-                var craftable = new List<int>();
-                recipe.ForEach(item => {
-                    if (!LogogramStock.ContainsKey(item.LogogramID))
-                        LogogramStock.Add(item.LogogramID, 0);
-                    craftable.Add(LogogramStock[item.LogogramID] / item.Quantity);
-                });
-                if (craftable.Min() > 0)
-                    ImGui.Text($"{craftable.Min()}");
+                var craftable = int.MaxValue;
+                var unknown = false;
+                var stale = false;
+                foreach (var item in recipe)
+                {
+                    if (!ShardList.Stock.TryGetValue(item.LogogramID, out var owned))
+                    {
+                        unknown = true;
+                        continue;
+                    }
+                    if (!ShardList.InLastRead(item.LogogramID)) stale = true;
+                    craftable = Math.Min(craftable, owned / item.Quantity);
+                }
+                if (unknown || recipe.Count == 0)
+                    ImGui.TextDisabled("?");
+                else if (stale)
+                {
+                    ImGui.TextDisabled($"{craftable}");
+                    StaleTooltip();
+                }
+                else if (craftable > 0)
+                    ImGui.Text($"{craftable}");
                 else
-                    ImGui.TextColored(new Vector4(1.0f, 0.0f, 0.0f, 1.0f), $"{craftable.Min()}");
+                    ImGui.TextColored(new Vector4(1.0f, 0.0f, 0.0f, 1.0f), $"{craftable}");
                 ImGui.NextColumn();
                 for (var idx = 0; idx < recipe.Count; idx++)
                 {
@@ -223,7 +145,6 @@ namespace LogogramHelper.Windows
                         ImGui.Image(Plugin.TextureProvider.GetFromGameIcon(logogramIcon).GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize), new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
                         ImGui.SameLine();
                     }
-                    var owned = LogogramStock[item.LogogramID];
                     // Recipes come from logosActions.json but the names come from logograms.json - two data files whose
                     // key sets are only equal by convention. Throwing out of Draw() replaces the entire window with Dalamud's
                     // error placeholder, so degrade to the raw id instead of hiding the ingredient: a desynced data file
@@ -231,7 +152,15 @@ namespace LogogramHelper.Windows
                     var itemName = Logograms.TryGetValue(item.LogogramID, out var logogram)
                         ? Loc.T(logogram.Name)
                         : $"#{item.LogogramID}";
-                    ImGui.Text($"{itemName} x{item.Quantity} ({Loc.T("Stock")} {owned})");
+                    if (!ShardList.Stock.TryGetValue(item.LogogramID, out var owned))
+                        ImGui.TextDisabled($"{itemName} x{item.Quantity} ({Loc.T("Stock")} ?)");
+                    else if (!ShardList.InLastRead(item.LogogramID))
+                    {
+                        ImGui.TextDisabled($"{itemName} x{item.Quantity} ({Loc.T("Stock")} {owned})");
+                        StaleTooltip();
+                    }
+                    else
+                        ImGui.Text($"{itemName} x{item.Quantity} ({Loc.T("Stock")} {owned})");
                     if (idx != recipe.Count - 1)
                     {
                         ImGui.SameLine();
@@ -243,6 +172,12 @@ namespace LogogramHelper.Windows
             }
             ImGui.EndChild();
             ImGui.PopTextWrapPos();
+        }
+
+        private static void StaleTooltip()
+        {
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(Loc.T("This logogram was not in the latest list read; the count may be outdated."));
         }
     }
 }

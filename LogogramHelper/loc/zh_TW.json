@@ -133,5 +133,19 @@
   "Clear": "清除",
   "Apply": "套用",
   "Delete": "刪除",
-  "Already filled before": "先前已放入過"
+  "Already filled before": "先前已放入過",
+  "Still filling the previous combination; please wait.": "上一組還在放入中，請稍候。",
+  "Auto-fill is unavailable after a game update; place logograms manually.": "遊戲改版後自動放入暫時無法使用，請手動放入文理碎晶。",
+  "Open the logogram list first.": "請先開啟文理碎晶清單。",
+  "Could not read the logogram list; place logograms manually.": "無法讀取文理碎晶清單，請手動放入。",
+  "Not enough logograms (owned/needed):": "文理碎晶不足（持有/需要）：",
+  "The logogram list is not in the expected order (not on the All tab, or some logograms are missing); place logograms manually.": "文理碎晶清單的排列和預期不同（不在「全部」分頁，或缺少某種文理碎晶），請手動放入。",
+  "Auto-fill stopped; the synthesizer may already contain some logograms, please check.": "已中止自動放入，融合器可能已放入部分文理碎晶，請檢查。",
+  "emergency stop": "收到急停",
+  "timed out": "逾時",
+  "the synthesizer was closed": "融合器已關閉",
+  "the logogram list was closed": "文理碎晶清單已關閉",
+  "a quantity dialog appeared": "跳出了數量輸入視窗",
+  "Open the logogram list to read stock.": "開啟文理碎晶清單後才會讀到庫存。",
+  "This logogram was not in the latest list read; the count may be outdated.": "最近一次讀到的清單裡沒有這種文理碎晶，數量可能已過期。"
 }
