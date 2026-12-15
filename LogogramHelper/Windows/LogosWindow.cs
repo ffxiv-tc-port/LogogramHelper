@@ -1,9 +1,7 @@
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
-using FFXIVClientStructs.FFXIV.Client.System.Framework;
-using ImGuiNET;
-using ImGuiScene;
+using Dalamud.Bindings.ImGui;
 using LogogramHelper.Classes;
 using System;
 using System.Collections.Generic;
@@ -16,103 +14,162 @@ namespace LogogramHelper.Windows
     {
         private Plugin Plugin { get; }
         private LogosAction Action { get; set; }
-        private IDictionary<int, int> LogogramStock { get; set; }
-        private IDictionary<int, Logogram> Logograms { get; }
+        private ShardListReader ShardList { get; }
         private ISharedImmediateTexture Texture { get; set; } = null!;
         private IDictionary<uint, ISharedImmediateTexture> RoleTextures { get; set; } = null!;
+
+        private static readonly Vector4 WarningColor = new(1.0f, 0.6f, 0.0f, 1.0f);
+
         public LogosWindow(Plugin plugin) : base(
-        "Logos Details", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize)
+        Loc.T("Logos Details"), ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize)
         {
             this.Plugin = plugin;
             this.Action = plugin.LogosActions[0];
-            this.LogogramStock = plugin.LogogramStock;
-            this.Logograms = plugin.Logograms;
+            this.ShardList = plugin.ShardList;
         }
 
         public void Dispose()
         {
         }
-        private unsafe void ObtainLogograms()
-        {
-            var arrayData = Framework.Instance()->GetUIModule()->GetRaptureAtkModule()->AtkModule.AtkArrayDataHolder;
-            for (var i = 1; i <= arrayData.NumberArrays[136]->IntArray[0]; i++)
-            {
-                var id = arrayData.NumberArrays[136]->IntArray[(4 * i) + 1];
-                var stock = arrayData.NumberArrays[136]->IntArray[4 * i];
-                if (!LogogramStock.ContainsKey(id))
-                {
-                    LogogramStock.Add(id, stock);
-                    continue;
-                }
-                if (LogogramStock[id] != stock)
-                    LogogramStock[id] = stock;
-            }
-        }
+
         public void SetDetails(LogosAction action) {
             this.Action = action;
             this.Texture = Plugin.TextureProvider.GetFromGameIcon(action.IconID);
         }
+
+        private string HistoryKey(int recipeIdx, bool starChart) => Plugin.HistoryKey(Action.Name, recipeIdx, starChart);
+
         public override void Draw()
         {
-            var addonShardListPtr = Plugin.GameGui.GetAddonByName("EurekaMagiciteItemShardList", 1);
-            if (addonShardListPtr != IntPtr.Zero)
-            {
-                ObtainLogograms();
-            }
+            var shardListOpen = Plugin.GameGui.GetAddonByName(SynthesisAutomation.ShardListAddon, 1) != IntPtr.Zero;
+            if (shardListOpen)
+                ShardList.Refresh();
+            // 「讀不到」與「還沒讀過」各自看旗標，不看字典筆數：數量未知要在畫面上看得出來，不能畫成 0。
+            var stockUnavailable = shardListOpen && !ShardList.LastReadOk;
+            var stockNotYetRead = !shardListOpen && !ShardList.EverRead;
             if (Texture == null)
                 return;
-            var fontScaling = ImGui.GetFontSize() / 17;
+            var fontScaling = ImGui.GetFontSize() / 16;
             ImGui.PushTextWrapPos(540.0f * fontScaling);
             ImGui.BeginGroup();
-            ImGui.Image(Texture.GetWrapOrEmpty().ImGuiHandle, new Vector2(40, 40) * fontScaling, new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
+            ImGui.Image(Texture.GetWrapOrEmpty().Handle, new Vector2(40, 40) * fontScaling, new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
             ImGui.SameLine();
             ImGui.BeginGroup();
-            ImGui.Text(Action.Name);
+            ImGui.Text(Loc.T(Action.Name));
             ImGui.SameLine();
             ImGui.BeginGroup();
             Action.Roles.ForEach(role => {
                 var roleTexture = Plugin.TextureProvider.GetFromGameIcon(role).GetWrapOrEmpty();
-                ImGui.Image(roleTexture.ImGuiHandle, new Vector2(18, 18) * fontScaling, new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
+                ImGui.Image(roleTexture.Handle, new Vector2(18, 18) * fontScaling, new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
                 ImGui.SameLine();
             });
             ImGui.EndGroup();
-            var details = Action.Type.ToUpper();
+            var details = Loc.T(Action.Type);
             if (Action.Duration != null)
-                details += $" · DURATION: {Action.Duration}";
+                details += $" · {Loc.T("DURATION: ")}{Action.Duration}";
             if (Action.Cast != null)
-                details += $" · CAST: {Action.Cast}";
+                details += $" · {Loc.T("CAST: ")}{Action.Cast}";
             if (Action.Recast != null)
-                details += $" · RECAST: {Action.Recast}";
+                details += $" · {Loc.T("RECAST: ")}{Action.Recast}";
             ImGui.TextColored(new Vector4(1.0f, 0.8f, 0.0f, 1.0f), details);
             ImGui.EndGroup();
             ImGui.EndGroup();
             ImGui.Spacing();
-            ImGui.Text($"{Action.Description}");
+            ImGui.Text(Loc.T(Action.Description));
             ImGui.Spacing();
-            ImGui.Text("Combinations:");
-            ImGui.BeginChild($"combinations{Action.Name}", new Vector2(540.0f * fontScaling, (ImGui.GetFontSize() + 4) * Action.Recipes.Count), false, ImGuiWindowFlags.NoScrollbar);
-            ImGui.Columns(2, "combinations", false);
-            ImGui.SetColumnWidth(0, 40f);
-            ImGui.SetColumnWidth(1, 500f * fontScaling);
-            Action.Recipes.ForEach(recipe => {
-                var total = new List<int>();
-                var logosNames = new List<string>();
-                recipe.ForEach(item => {
-                    if (!LogogramStock.ContainsKey(item.LogogramID))
-                        LogogramStock.Add(item.LogogramID, 0);
-                    total.Add(LogogramStock[item.LogogramID] / item.Quantity);
-                    for (var j = 0; j < item.Quantity; j++) logosNames.Add(Logograms[item.LogogramID].Name);
-                });
-                if (total.Min() > 0)
-                    ImGui.Text($"{total.Min()}");
+            ImGui.Text(Loc.T("Combinations:"));
+            if (stockUnavailable)
+                ImGui.TextColored(WarningColor, Loc.T("Could not read logogram stock; the counts below are not accurate."));
+            else if (stockNotYetRead)
+                ImGui.TextDisabled(Loc.T("Open the logogram list to read stock."));
+            if (Plugin.FillStatus is { } fillStatus)
+                ImGui.TextColored(WarningColor, fillStatus);
+            var iconSize = ImGui.GetFontSize() * 1.4f;
+            var rowHeight = iconSize + 6;
+            ImGui.BeginChild($"combinations{Action.Name}", new Vector2(540.0f * fontScaling, rowHeight * Action.Recipes.Count), false, ImGuiWindowFlags.NoScrollbar);
+            ImGui.Columns(3, "combinations", false);
+            ImGui.SetColumnWidth(0, 90f * fontScaling);
+            ImGui.SetColumnWidth(1, 40f * fontScaling);
+            ImGui.SetColumnWidth(2, 410f * fontScaling);
+            for (var recipeIdx = 0; recipeIdx < Action.Recipes.Count; recipeIdx++)
+            {
+                var recipe = Action.Recipes[recipeIdx];
+                var lunarDone = Plugin.FillHistory.Contains(HistoryKey(recipeIdx, false));
+                var starDone = Plugin.FillHistory.Contains(HistoryKey(recipeIdx, true));
+                if (lunarDone)
+                    ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 1.0f, 0.4f, 1.0f));
+                if (ImGui.SmallButton($"{Loc.T("Umbral")}##{recipeIdx}"))
+                    Plugin.FillSynthesizer(Action, recipeIdx, false);
+                if (lunarDone)
+                    ImGui.PopStyleColor();
+                ImGui.SameLine();
+                if (starDone)
+                    ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 1.0f, 0.4f, 1.0f));
+                if (ImGui.SmallButton($"{Loc.T("Astral")}##{recipeIdx}"))
+                    Plugin.FillSynthesizer(Action, recipeIdx, true);
+                if (starDone)
+                    ImGui.PopStyleColor();
+                ImGui.NextColumn();
+                var craftable = int.MaxValue;
+                var unknown = false;
+                var stale = false;
+                foreach (var item in recipe)
+                {
+                    if (!ShardList.Stock.TryGetValue(item.LogogramID, out var owned))
+                    {
+                        unknown = true;
+                        continue;
+                    }
+                    if (!ShardList.InLastRead(item.LogogramID)) stale = true;
+                    craftable = Math.Min(craftable, owned / item.Quantity);
+                }
+                if (unknown || recipe.Count == 0)
+                    ImGui.TextDisabled("?");
+                else if (stale)
+                {
+                    ImGui.TextDisabled($"{craftable}");
+                    StaleTooltip();
+                }
+                else if (craftable > 0)
+                    ImGui.Text($"{craftable}");
                 else
-                    ImGui.TextColored(new Vector4(1.0f, 0.0f, 0.0f, 1.0f), $"{total.Min()}");
+                    ImGui.TextColored(new Vector4(1.0f, 0.0f, 0.0f, 1.0f), $"{craftable}");
                 ImGui.NextColumn();
-                ImGui.Text(string.Join(" + ", logosNames));
+                for (var idx = 0; idx < recipe.Count; idx++)
+                {
+                    var item = recipe[idx];
+                    if (Plugin.LogogramIcons.TryGetValue(item.LogogramID, out var logogramIcon))
+                    {
+                        ImGui.Image(Plugin.TextureProvider.GetFromGameIcon(logogramIcon).GetWrapOrEmpty().Handle, new Vector2(iconSize, iconSize), new Vector2(0.0f, 0.0f), new Vector2(1.0f, 1.0f));
+                        ImGui.SameLine();
+                    }
+                    var itemName = Plugin.LogogramName(item.LogogramID);
+                    if (!ShardList.Stock.TryGetValue(item.LogogramID, out var owned))
+                        ImGui.TextDisabled($"{itemName} x{item.Quantity} ({Loc.T("Stock")} ?)");
+                    else if (!ShardList.InLastRead(item.LogogramID))
+                    {
+                        ImGui.TextDisabled($"{itemName} x{item.Quantity} ({Loc.T("Stock")} {owned})");
+                        StaleTooltip();
+                    }
+                    else
+                        ImGui.Text($"{itemName} x{item.Quantity} ({Loc.T("Stock")} {owned})");
+                    if (idx != recipe.Count - 1)
+                    {
+                        ImGui.SameLine();
+                        ImGui.Text("+");
+                        ImGui.SameLine();
+                    }
+                }
                 ImGui.NextColumn();
-            });
+            }
             ImGui.EndChild();
             ImGui.PopTextWrapPos();
+        }
+
+        private static void StaleTooltip()
+        {
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(Loc.T("This logogram was not in the latest list read; the count may be outdated."));
         }
     }
 }
